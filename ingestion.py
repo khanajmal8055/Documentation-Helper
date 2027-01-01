@@ -85,49 +85,11 @@ async def async_extract(url_batches: List[List[str]]) -> List[Document]:
 
         log_success(f"TavilyExtract: Extracted {len(all_docs)} documents")
     return all_docs
-
-# async def index_document_async(documents: List[Document], batch_size: int = 50):
-    """Process documents in batches asynchronously"""
-    log_info("VECTOR STORAGE PHASE")
-    log_info(f"VectorStore indexing: Preparing to add {len(documents)} documents to vector store", Colors.DARKCYAN)
-
-    # Create batches
-    batches = [
-        documents[i : i + batch_size] for i in range(0, len(documents), batch_size)
-    ]
-
-    log_info(f"VectorStore Indexing: Split into {len(batches)} batches of {batch_size} documents each")
-
-    async def add_batch(batch: List[Document], batch_num: int):
-
-        try:
-            await asyncio.to_thread(vector_store.add_documents, batch)
-            log_success(f"VectorStore Indexing: Successfully added batch {batch_num}/{len(batches)} {len(batch)} documents")
-
-        except Exception as e:
-            log_error(f"VectorStore Indexing: Failed to add batch {batch_num} - {e}")
-            return False
-        
-        return True
-
-    tasks = [add_batch(batch, i + 1) for i , batch in enumerate(batches)]
-    results = await asyncio.gather(*tasks, return_exceptions=True)
-
-    successful = sum(1 for result in results if result is True)
-
-    if successful == len(batches):
-        log_success(
-            f"VectorStore Indexing: All batches processed successfully! ({successful}/{len(batches)})"
-        )
-    else:
-        log_warning(
-            f"VectorStore Indexing: Processed {successful}/{len(batches)} batches successfully"
-        ) 
+ 
             
 async def index_document_async(
     documents: List[Document],
     batch_size: int = 50,
-    max_concurrent: int = 2,  # Prevent all batches from firing in the same second
 ):
     """Process documents in batches asynchronously with rate-limit protection"""
     log_info("VECTOR STORAGE PHASE")
@@ -144,32 +106,17 @@ async def index_document_async(
         f"VectorStore Indexing: Split into {len(batches)} batches of {batch_size} documents each"
     )
 
-    semaphore = asyncio.Semaphore(max_concurrent)
 
     async def add_batch(batch: List[Document], batch_num: int):
-        async with semaphore:
-            for attempt in range(1, 6):  # Up to 5 attempts if a 429 still occurs
-                try:
-                    await asyncio.to_thread(vector_store.add_documents, batch)
-                    log_success(
-                        f"VectorStore Indexing: Successfully added batch {batch_num}/{len(batches)} ({len(batch)} documents)"
-                    )
-                    # Brief pause before releasing semaphore so TPM bucket can replenish
-                    await asyncio.sleep(2.5)
-                    return True
-
-                except Exception as e:
-                    if "429" in str(e) and attempt < 5:
-                        wait_time = 3.0 * attempt  # 3s, 6s, 9s, 12s backoff
-                        log_warning(
-                            f"VectorStore Indexing: Rate limit on batch {batch_num}, retrying in {wait_time}s (attempt {attempt}/5)..."
-                        )
-                        await asyncio.sleep(wait_time)
-                    else:
-                        log_error(
-                            f"VectorStore Indexing: Failed to add batch {batch_num} - {e}"
-                        )
-                        return False
+        try:
+            await asyncio.to_thread(vector_store.add_documents, batch)
+            log_success(
+                f"VectorStore Indexing: Successfully added batch {batch_num}/{len(batches)} ({len(batch)} documents)"
+            )
+        except Exception as e:
+            log_error(f"VectorStore Indexing: Failed to add batch {batch_num} - {e}")
+            return False
+        return True
 
     tasks = [add_batch(batch, i + 1) for i, batch in enumerate(batches)]
     results = await asyncio.gather(*tasks, return_exceptions=True)
