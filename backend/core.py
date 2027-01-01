@@ -30,4 +30,49 @@ def retrieve_context(query: str):
     return serialized, retreived_docs
 
 
+def run_llm(query:str) -> Dict[str, Any]:
+    """
+    Run the RAG pipeline to answer a query using retrieved documentation.
+
+    Args:
+        query: The user's question
+    
+    Returns:
+        Dictionary containing:
+            - answer: The generated answer
+            - context: List of Retrieved documents
+    """
+
+    system_prompt = (
+        "You are a helpful AI assistant that answers questions about LangChain documentation. "
+        "You have access to a tool that retrieves relevant documentation. "
+        "Use the tool to find relevant information before answering questions. "
+        "Always cite the sources you use in your answers. "
+        "If you cannot find the answer in the retrieved documentation, say so."
+    )
+
+    agent = create_agent(model, tools=[retrieve_context], system_prompt=system_prompt)
+
+    messages = [{"role": "user", "content": query}]
+
+    response = agent.invoke({"messages": messages})
+
+    answer = response["messages"][-1].text
+
+    context_docs = []
+
+    for message in response["messages"]:
+        if isinstance(message, ToolMessage) and hasattr(message, "artifact"):
+            if isinstance(message.artifact, list):
+                context_docs.extend(message.artifact)
+
+    return {
+        "answer": answer,
+        "context": context_docs
+    }
+
+
+if __name__ == "__main__":
+    result = run_llm(query="what are deep agent")
+    print(result)
 
